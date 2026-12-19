@@ -1,4 +1,4 @@
-name: Build OpenONU AN7581 & AN7583 Firmware (Linux 7.4 UBI .itb)
+name: Build OpenONU XG-040G-MF (Linux 6.18 UBI .itb)
 
 on:
   workflow_dispatch:
@@ -9,36 +9,17 @@ concurrency:
 
 jobs:
   build:
-    name: Build ${{ matrix.name }} Fleet (Linux 7.4 .itb)
+    name: Build ${{ matrix.name }} (Linux 6.18 .itb)
     runs-on: ubuntu-24.04
     strategy:
       fail-fast: false
       matrix:
         include:
-          - name: AN7581
-            artifact: an7581
-            subtarget: an7581
-            devices: >-
-              nokia_xg-040g-md-ubi
-              nokia_xg-040g-md-ubi-usb-sfp
-              nokia_xg-040g-tf-ubi
-              gemtek_xg2010g
-              fiberhome_hg5382a
-              fiberhome_hg5585f-ct
-              fiberhome_hg5585f-cu
-              fiberhome_hg5585f-ct-usb-sfp
-              fiberhome_hg5585f-cu-usb-sfp
-              fiberhome_an4475-g2
-              znxt_zn504xg-d
-              znxt_zn515xg-d
-              unionman_ung00a
-              h3c_hm2004-du
           - name: AN7583
             artifact: an7583
             subtarget: an7583
             devices: >-
               nokia_xg-040g-mf-ubi
-              fiberhome_hg5580a-ubi
 
     steps:
       - name: Free disk space on runner
@@ -76,18 +57,15 @@ jobs:
           python3 scripts/patch-feeds.py --strict
           ./scripts/feeds update -i
           ./scripts/feeds install -a
-          # Prevent rust/host bootstrap panic when CI=true on GitHub Actions
           if [ -f feeds/packages/lang/rust/Makefile ]; then
             sed -i 's/download-ci-llvm=true/download-ci-llvm=if-unchanged/g' feeds/packages/lang/rust/Makefile
           fi
 
-      - name: Configure multi-profile target (Linux 7.4 UBI .itb only, skip U-Boot)
+      - name: Configure XG-040G-MF target (Linux 6.18 UBI .itb only, skip U-Boot)
         run: |
-          # Strip U-Boot ARTIFACTS in runner workspace only
           sed -i '/^[[:space:]]*ARTIFACT\//d; /^[[:space:]]*ARTIFACTS[[:space:]]*:=/d' \
             "target/linux/airoha/image/${{ matrix.subtarget }}.mk"
 
-          # Generate multi-profile .config with isolated per-device rootfs
           {
             echo "CONFIG_TARGET_airoha=y"
             echo "CONFIG_TARGET_airoha_${{ matrix.subtarget }}=y"
@@ -100,16 +78,12 @@ jobs:
               echo "CONFIG_TARGET_DEVICE_PACKAGES_airoha_${{ matrix.subtarget }}_DEVICE_${dev}=\"\""
             done
             cat configs/common.config
-            cat configs/kernel-7.4.config
           } > .config
 
           make defconfig
-          # Disable uboot-airoha & TFA packages while keeping uboot-envtools intact
           sed -i -E 's/^(CONFIG_PACKAGE_(uboot-airoha|arm-trusted-firmware|trusted-firmware-a)[^=]*)=.*/# \1 is not set/' .config
           make defconfig
 
-          # Hard assertions before spending build time
-          grep -q '^CONFIG_TESTING_KERNEL=y$' .config
           grep -q '^CONFIG_TARGET_MULTI_PROFILE=y$' .config
           grep -q '^CONFIG_TARGET_PER_DEVICE_ROOTFS=y$' .config
           for dev in ${{ matrix.devices }}; do
@@ -118,15 +92,13 @@ jobs:
 
           echo "=== Verified enabled profiles ==="
           grep "^CONFIG_TARGET_DEVICE_airoha_${{ matrix.subtarget }}_DEVICE_.*=y$" .config
-          echo "=== Verified key options ==="
-          grep -E '^(CONFIG_TESTING_KERNEL|CONFIG_BPF_TOOLCHAIN|CONFIG_KERNEL_DEBUG_INFO_BTF|CONFIG_PACKAGE_dae=|CONFIG_PACKAGE_samba4-server=|CONFIG_PACKAGE_tailscale=|CONFIG_PACKAGE_uboot|CONFIG_PACKAGE_.*trusted-firmware)' .config || true
 
       - name: Download source packages
         run: |
           make download -j8 || make download -j1 V=s
           find dl -size -1024c -exec ls -l {} \;
 
-      - name: Compile firmware fleet (Linux 7.4)
+      - name: Compile firmware (Linux 6.18)
         run: |
           env -u CI -u GITHUB_ACTIONS make -j$(nproc) || env -u CI -u GITHUB_ACTIONS make -j1 V=s
           df -h
@@ -146,7 +118,7 @@ jobs:
           retention-days: 7
 
   release:
-    name: Publish GitHub Release (All AN7581 & AN7583 .itb)
+    name: Publish GitHub Release (XG-040G-MF Linux 6.18 .itb)
     needs: build
     runs-on: ubuntu-24.04
     permissions:
@@ -171,30 +143,12 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           TAG="v$(date -u +%Y%m%d)-r${{ github.run_number }}"
-          TITLE="OpenONU AN7581 & AN7583 Fleet (Linux 7.4 UBI .itb) - $(date -u +%Y-%m-%d)"
+          TITLE="OpenONU XG-040G-MF (Linux 6.18 UBI .itb) - $(date -u +%Y-%m-%d)"
           cat << 'NOTES' > release_notes.md
           ### OpenONU Firmware Build Summary
-          - **Kernel**: Linux 7.4 (`CONFIG_TESTING_KERNEL=y`)
-          - **Format**: UBI FIT `.itb` (`sysupgrade.itb` and `recovery.itb`, U-Boot build skipped)
-          - **Features**: PON Stack, DAE eBPF/BTF, FullCone NAT, USB 3.0 + Samba 4, WireGuard, Tailscale, OpenONU LuCI Theme (Default) + Simplified Chinese
-
-          ### Supported Targets
-          #### AN7581 (`airoha/an7581`)
-          - Nokia XG-040G-MD (`nokia_xg-040g-md-ubi` & `nokia_xg-040g-md-ubi-usb-sfp`)
-          - Nokia XG-040G-TF (`nokia_xg-040g-tf-ubi`)
-          - Gemtek XG2010G (`gemtek_xg2010g`)
-          - FiberHome HG5382A (`fiberhome_hg5382a`)
-          - FiberHome HG5585F CT/CU (`fiberhome_hg5585f-ct`, `fiberhome_hg5585f-cu`, and `-usb-sfp` variants)
-          - FiberHome AN4475-G2 (`fiberhome_an4475-g2`)
-          - ZNXT ZN504XG-D (`znxt_zn504xg-d`) & ZN515XG-D (`znxt_zn515xg-d`)
-          - UnionMan UNG00A (`unionman_ung00a`)
-          - H3C HM2004-DU (`h3c_hm2004-du`)
-
-          #### AN7583 (`airoha/an7583`)
-          - Nokia XG-040G-MF (`nokia_xg-040g-mf-ubi`)
-          - FiberHome HG5580A / HG5380A (`fiberhome_hg5580a-ubi`)
-
-          > **Note**: Always back up vendor calibration partitions (`factory` / `bosa` / `ri` / `reservearea`) and verify `SHA256SUMS.txt` before flashing.
+          - **Device**: Nokia XG-040G-MF (`nokia_xg-040g-mf-ubi`)
+          - **Kernel**: Linux 6.18 LTS
+          - **Format**: UBI FIT `.itb` (`sysupgrade.itb` and `recovery.itb`)
           NOTES
           gh release create "$TAG" release_assets/* \
             --repo "${{ github.repository }}" \

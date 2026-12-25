@@ -1,0 +1,9 @@
+#!/bin/sh
+uci set system.@system[0].log_size='0'
+uci set system.@system[0].log_buffer_size='0'
+uci set system.@system[0].conloglevel='0'
+uci set system.@system[0].cronloglevel='9'
+uci commit system
+/etc/init.d/log stop
+/etc/init.d/log disable
+exit 0

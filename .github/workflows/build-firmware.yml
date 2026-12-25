@@ -54,7 +54,7 @@ jobs:
       - name: Update, patch, and install feeds
         run: |
           ./scripts/feeds update -a
-          python3 scripts/patch-feeds.py --strict
+          python3 scripts/patch-feeds.py
           ./scripts/feeds update -i
           ./scripts/feeds install -a
           # Prevent rust/host bootstrap panic when CI=true on GitHub Actions

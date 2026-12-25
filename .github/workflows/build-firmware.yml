@@ -1,4 +1,4 @@
-name: Build OpenONU AN7581 & AN7583 Firmware (Linux 7.4 UBI .itb)
+name: Build OpenONU AN7581 & AN7583 Firmware (Linux 6.18 UBI .itb)
 
 on:
   workflow_dispatch:
@@ -80,7 +80,7 @@ jobs:
             done
             cat configs/common.config
           } > .config
-
+          chmod +x files/etc/uci-defaults/99-disable-log
           make defconfig
           sed -i -E 's/^(CONFIG_PACKAGE_(uboot-airoha|arm-trusted-firmware|trusted-firmware-a)[^=]*)=.*/# \1 is not set/' .config
           make defconfig
